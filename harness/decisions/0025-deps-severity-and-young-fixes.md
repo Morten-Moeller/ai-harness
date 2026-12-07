@@ -68,8 +68,9 @@ the CVSS score to a level: low below 4.0, medium from 4.0, high from 7.0, critic
 (CVSS v3 ranges). `deps_fail_severity` in `harness/config.yml` names the lowest level that fails
 the gate: `low`, `medium` (default, also when the key is missing), `high`, `critical`. A finding
 without a score, or with a score of 0 or below, fails at every level. The fixed versions are those
-of the advisory for the same package, in version order. Each finding is one line: `blockierend` or `Hinweis`, the
-id, the level and score, `<package>@<version>`, the fixed versions of the advisory, the lock file.
+of the advisory for the same package, in version order. Each finding is one line: `blockierend`
+or `Hinweis`, the id, the level and score, `<package>@<version>`, the fixed versions of the
+advisory, the lock file.
 
 The exit codes of `osv-scanner` keep their meaning: 128 with "No package sources found" passes,
 any other code than 0 and 1 fails with the output. Output without a list `results` fails. An

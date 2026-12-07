@@ -66,7 +66,7 @@ else
   fi
   code=0
   osv-scanner scan source --recursive --format json "$ROOT" > "$TMP/osv.json" 2> "$TMP/osv.err" || code=$?
-  if [ "$code" -eq 128 ] && cat "$TMP/osv.err" "$TMP/osv.json" | grep -q 'No package sources found'; then
+  if [ "$code" -eq 128 ] && grep -qs "No package sources found" "$TMP/osv.err" "$TMP/osv.json"; then
     echo "make deps: no lock files in the repository, nothing to scan"
     exit 0
   fi
