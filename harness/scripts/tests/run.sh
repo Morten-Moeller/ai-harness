@@ -998,6 +998,22 @@ check "deps: no finding passes without output" "0:" "$(dscan ""):$(cat "$TMP/dep
 dosv 3.7 11.0.10
 check "deps: an unknown level is a config error" "2" "$(dscan severe)"
 check "deps: an option is not a value" "2" "$("$DS" --input --root "$DV/root" >/dev/null 2>&1; echo $?)"
+dosv 0.0 1.0.1
+check "deps: a score of 0 counts as no score" "1" "$(dscan critical)"
+printf '{"results":[{"source":{"path":"x/pnpm-lock.yaml"},"packages":[{"package":{"name":"bar","version":"11.0.0"},"vulnerabilities":[{"id":"GHSA-multi","affected":[{"package":{"name":"foo"},"ranges":[{"events":[{"fixed":"3.0.0"}]}]},{"package":{"name":"bar"},"ranges":[{"events":[{"fixed":"11.0.10"},{"fixed":"9.0.2"}]}]}]}],"groups":[{"ids":["GHSA-multi"],"max_severity":"5.0"}]}]}]}\n' > "$DV/osv.json"
+dscan "" >/dev/null
+check "deps: fixed versions only of the package, in version order" "yes" "$(grep -q 'bar@11.0.0	behoben in 9.0.2, 11.0.10	' "$TMP/deps.out" && echo yes || echo no)"
+printf '' > "$DV/osv.json"
+check "deps: empty scanner output fails" "1" "$(dscan "")"
+printf '{"x":1}\n' > "$DV/osv.json"
+check "deps: output without results fails" "1" "$(dscan "")"
+mkdir -p "$DV/bin"
+printf '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "osv-scanner version: %s"; exit 0; fi\necho "No package sources found, --help for usage information." >&2\nexit 128\n' 2.0.2 > "$DV/bin/osv-scanner"
+chmod +x "$DV/bin/osv-scanner"
+check "deps: osv-scanner older than 2.7.0 fails" "1" "$(PATH="$DV/bin:$PATH" "$DS" --root "$DV/root" >/dev/null 2>&1; echo $?)"
+printf '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "osv-scanner version: %s"; exit 0; fi\necho "No package sources found, --help for usage information." >&2\nexit 128\n' 2.7.1 > "$DV/bin/osv-scanner"
+check "deps: no lock file passes with a current osv-scanner" "0" "$(PATH="$DV/bin:$PATH" "$DS" --root "$DV/root" >/dev/null 2>&1; echo $?)"
+check "deps: the setup template pins a current osv-scanner" "OSV_VERSION: v2.7.1" "$(grep -o 'OSV_VERSION: v[0-9.]*' "$ROOT/harness/templates/setup-action.yml")"
 check "deps: make deps runs the scan" "yes" "$(grep -q 'harness/scripts/deps-scan.sh' "$ROOT/harness/gates.mk" && echo yes || echo no)"
 check "deps: the template fails from medium" "deps_fail_severity: medium" "$(grep '^deps_fail_severity:' "$ROOT/harness/config.yml")"
 

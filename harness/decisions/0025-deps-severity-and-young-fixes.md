@@ -67,11 +67,14 @@ A and C together (decision of the person in the session, 2026-12-07).
 the CVSS score to a level: low below 4.0, medium from 4.0, high from 7.0, critical from 9.0
 (CVSS v3 ranges). `deps_fail_severity` in `harness/config.yml` names the lowest level that fails
 the gate: `low`, `medium` (default, also when the key is missing), `high`, `critical`. A finding
-without a score fails at every level. Each finding is one line: `blockierend` or `Hinweis`, the
+without a score, or with a score of 0 or below, fails at every level. The fixed versions are those
+of the advisory for the same package, in version order. Each finding is one line: `blockierend` or `Hinweis`, the
 id, the level and score, `<package>@<version>`, the fixed versions of the advisory, the lock file.
 
 The exit codes of `osv-scanner` keep their meaning: 128 with "No package sources found" passes,
-any other code than 0 and 1 fails with the output.
+any other code than 0 and 1 fails with the output. Output without a list `results` fails. An
+`osv-scanner` older than 2.7.0 fails the gate, because older versions read only part of a pnpm
+lock file of version 9.
 
 ### 2. Procedure for a fixed version younger than the release age
 
@@ -79,7 +82,8 @@ any other code than 0 and 1 fails with the output.
 version from `behoben in` goes into `minimumReleaseAgeExclude`, the package is updated, the pull
 request has the line `Gate-Änderung: <advisory id>, <package>@<version> …`. `implement` follows
 the procedure instead of stopping. The code reviewer reports any other entry in the exclude list
-as a blocking `security` finding and checks the version against the advisory.
+as a blocking `security` finding and checks package and version against the advisory; it reads
+the advisory only for an id of the form `GHSA-xxxx-xxxx-xxxx`.
 
 The entry is not a gate marker in `harness/risk-matrix.yml` and does not set `needs-human`: the
 exclusion is limited to the fix of a published advisory and ends by itself. A project with
@@ -103,6 +107,10 @@ Not covered: `trustPolicy` (a missing provenance is a signal of a takeover, not 
   of the main checkout, finds no lock file and passes. CI is not affected.
 
 ## Open questions
+
+- A lower `deps_fail_severity` in a pull request takes effect in that pull request; the change is
+  high risk (`harness/config.yml`) but not a gate marker. Should it be one?
+- No check removes an old entry of `minimumReleaseAgeExclude`; it has no effect after seven days.
 
 - Should `deps-scan.sh` run with `--no-ignore` in a worktree, or should worktrees move out of the
   checkout? `--no-ignore` also reads `node_modules/.pnpm/lock.yaml`.

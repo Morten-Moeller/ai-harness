@@ -103,14 +103,15 @@ GitHub Actions. `setup-repo.sh` turns on Dependabot alerts and security updates.
 new version out for seven days. When `deps` fails on a finding whose fixed version is younger than
 that, both rules block each other (decision 0025). The fix goes in at once:
 
-1. Take the version from `behoben in` of the `deps` output, or the first fixed version of the
-   advisory. Never a range, never a package name without a version.
+1. Take the version from `behoben in` of the `deps` output: the fixed version of the advisory for
+   this package. Package and version both come from the advisory (`affected[].package`). Never a
+   range, never a package name without a version.
 2. Add exactly `<package>@<version>` to `minimumReleaseAgeExclude` in `pnpm-workspace.yaml`, then
    update the package (`pnpm update <package>`). Other package managers: their exclude list for the
    cooldown, with the same rule.
 3. The PR body gets the line `Gate-Änderung: <advisory id>, <package>@<version> behebt die Lücke,
-   jünger als minimumReleaseAge`. The code review checks that the version is the fix that the
-   advisory names; any other entry is a blocking finding.
+   jünger als minimumReleaseAge`. The code review checks that the advisory names this package and
+   this version as fixed; any other entry is a blocking finding.
 4. The entry has no effect once the version is older than the release age. A later pull request
    that changes the file removes it.
 

@@ -11,7 +11,10 @@
 # One line per finding: blockierend|Hinweis, id, level and score, package@version, the fixed
 # versions of the advisory, the lock file.
 # --input reads the JSON of `osv-scanner scan source --format json` instead of running it (tests).
-# Exit 0: no blocking finding, or no lock file. Exit 1: a blocking finding or a scan error.
+# osv-scanner older than 2.7.0 fails the gate: older versions read only part of a pnpm lock file
+# of version 9. A score of 0 or below counts as no score.
+# Exit 0: no blocking finding, or no lock file. Exit 1: a blocking finding, a scan error, output
+# without a list of results, or osv-scanner older than 2.7.0.
 # Exit 2: usage or config error.
 set -euo pipefail
 
@@ -53,9 +56,17 @@ if [ -n "$INPUT" ]; then
   cp "$INPUT" "$TMP/osv.json"
 else
   command -v osv-scanner >/dev/null 2>&1 || { echo "deps-scan: osv-scanner is required" >&2; exit 1; }
+  version=$(osv-scanner --version 2>/dev/null | awk '/^osv-scanner version:/ { print $3; exit }')
+  major=${version%%.*}
+  rest=${version#*.}
+  minor=${rest%%.*}
+  if ! [[ "$major" =~ ^[0-9]+$ && "$minor" =~ ^[0-9]+$ ]] || [ "$major" -lt 2 ] || { [ "$major" -eq 2 ] && [ "$minor" -lt 7 ]; }; then
+    echo "deps-scan: osv-scanner ${version:-unbekannt} ist älter als 2.7.0 und liest pnpm-Lockfiles der Version 9 nur teilweise. OSV_VERSION in .github/actions/setup/action.yml anheben (decision 0025)." >&2
+    exit 1
+  fi
   code=0
   osv-scanner scan source --recursive --format json "$ROOT" > "$TMP/osv.json" 2> "$TMP/osv.err" || code=$?
-  if [ "$code" -eq 128 ] && grep -q 'No package sources found' "$TMP/osv.err"; then
+  if [ "$code" -eq 128 ] && cat "$TMP/osv.err" "$TMP/osv.json" | grep -q 'No package sources found'; then
     echo "make deps: no lock files in the repository, nothing to scan"
     exit 0
   fi
@@ -66,15 +77,23 @@ else
   fi
 fi
 
+if ! jq -e '.results | type == "array"' "$TMP/osv.json" >/dev/null 2>&1; then
+  [ -n "$INPUT" ] || cat "$TMP/osv.err" >&2
+  echo "deps-scan: the output of osv-scanner has no list of results" >&2
+  exit 1
+fi
+
 jq -r --argjson min "$min" --arg root "$ROOT/" '
   def lvl(s): if s == null then "unbekannt"
     elif s >= 9 then "critical" elif s >= 7 then "high" elif s >= 4 then "medium" else "low" end;
   (.results // [])[] as $r
   | ($r.packages // [])[] as $p
   | ($p.groups // [])[] as $g
-  | ($g.max_severity // "" | tonumber? // null) as $s
+  | ($g.max_severity // "" | tonumber? // null | if . != null and . <= 0 then null else . end) as $s
   | ([($p.vulnerabilities // [])[] | select(.id as $i | $g.ids | index($i))
-      | (.affected // [])[] | (.ranges // [])[] | (.events // [])[] | .fixed // empty] | unique) as $fixed
+      | (.affected // [])[] | select((.package.name // $p.package.name) == $p.package.name)
+      | (.ranges // [])[] | (.events // [])[] | .fixed // empty] | unique
+      | sort_by(split(".") | map(tonumber? // 0))) as $fixed
   | [ (if $s == null or $s >= $min then "blockierend" else "Hinweis" end),
       $g.ids[0],
       (lvl($s) + (if $s == null then "" else " " + ($s | tostring) end)),
