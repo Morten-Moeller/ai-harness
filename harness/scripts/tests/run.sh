@@ -1008,11 +1008,15 @@ check "deps: empty scanner output fails" "1" "$(dscan "")"
 printf '{"x":1}\n' > "$DV/osv.json"
 check "deps: output without results fails" "1" "$(dscan "")"
 mkdir -p "$DV/bin"
-printf '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "osv-scanner version: %s"; exit 0; fi\necho "No package sources found, --help for usage information." >&2\nexit 128\n' 2.0.2 > "$DV/bin/osv-scanner"
+cat > "$DV/bin/osv-scanner" <<'STUB'
+#!/bin/sh
+if [ "$1" = "--version" ]; then echo "osv-scanner version: $STUB_VERSION"; exit 0; fi
+echo "No package sources found, --help for usage information." >&2
+exit 128
+STUB
 chmod +x "$DV/bin/osv-scanner"
-check "deps: osv-scanner older than 2.7.0 fails" "1" "$(PATH="$DV/bin:$PATH" "$DS" --root "$DV/root" >/dev/null 2>&1; echo $?)"
-printf '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "osv-scanner version: %s"; exit 0; fi\necho "No package sources found, --help for usage information." >&2\nexit 128\n' 2.7.1 > "$DV/bin/osv-scanner"
-check "deps: no lock file passes with a current osv-scanner" "0" "$(PATH="$DV/bin:$PATH" "$DS" --root "$DV/root" >/dev/null 2>&1; echo $?)"
+check "deps: osv-scanner older than 2.7.0 fails" "1" "$(STUB_VERSION=2.0.2 PATH="$DV/bin:$PATH" "$DS" --root "$DV/root" >/dev/null 2>&1; echo $?)"
+check "deps: no lock file passes with a current osv-scanner" "0" "$(STUB_VERSION=2.7.1 PATH="$DV/bin:$PATH" "$DS" --root "$DV/root" >/dev/null 2>&1; echo $?)"
 check "deps: the setup template pins a current osv-scanner" "OSV_VERSION: v2.7.1" "$(grep -o 'OSV_VERSION: v[0-9.]*' "$ROOT/harness/templates/setup-action.yml")"
 check "deps: make deps runs the scan" "yes" "$(grep -q 'harness/scripts/deps-scan.sh' "$ROOT/harness/gates.mk" && echo yes || echo no)"
 check "deps: the template fails from medium" "deps_fail_severity: medium" "$(grep '^deps_fail_severity:' "$ROOT/harness/config.yml")"
