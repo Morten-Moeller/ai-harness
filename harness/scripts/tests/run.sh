@@ -827,6 +827,7 @@ check "scope: osv-scanner.toml runs deps" "run" "$(gs deps --files-from "$(gsf o
 check "scope: the risk matrix runs deps" "run" "$(gs deps --files-from "$(gsf harness/risk-matrix.yml)")"
 check "scope: a workflow runs deps" "run" "$(gs deps --files-from "$(gsf .github/workflows/quality-gates.yml)")"
 check "scope: the Makefile runs deps" "run" "$(gs deps --files-from "$(gsf Makefile)")"
+check "scope: the deps scan script runs deps" "run" "$(gs deps --files-from "$(gsf harness/scripts/deps-scan.sh)")"
 check "scope: a push to the default branch runs deps" "run" "$(gs deps --event push --files-from "$(gsf src/a.ts)")"
 check "scope: a dispatch runs test for documents" "run" "$(gs test --event workflow_dispatch --files-from "$(gsf README.md)")"
 check "scope: drift without a generator skips" "skip" "$(gs drift --config "$TMP/gs-off.yml" --files-from "$(gsf src/a.ts)")"
@@ -960,6 +961,65 @@ check "gate 0023: the template keeps G2 for medium and high" "human_gate_for: me
 check "gate 0023: the wave loop is off by default" "wave_continue: false" "$(grep '^wave_continue:' "$ROOT/harness/config.yml")"
 check "stack: the daily run is off by default" "security_watch: false" "$(grep '^security_watch:' "$ROOT/harness/config.yml")"
 check "stack: bootstrap copies the stack keys and the workflow" "yes" "$(grep -q '^stack:' "$target/harness/config.yml" && grep -q '^stack_lts_grace_days: 30' "$target/harness/config.yml" && [ -f "$target/.github/workflows/security-watch.yml" ] && [ -f "$target/harness/policies/versions.md" ] && echo yes || echo no)"
+
+# deps-scan.sh (decision 0025): fail by severity
+DS="$ROOT/harness/scripts/deps-scan.sh"
+DV="$TMP/deps"
+mkdir -p "$DV/root/harness"
+dosv() { # <score or ""> <fixed or "">; writes $DV/osv.json with one finding in $DV/root/pnpm-lock.yaml
+  local sev="" ev='{"introduced":"0"}'
+  [ -n "$1" ] && sev="\"max_severity\":\"$1\","
+  [ -n "$2" ] && ev="{\"introduced\":\"0\"},{\"fixed\":\"$2\"}"
+  printf '{"results":[{"source":{"path":"%s/pnpm-lock.yaml","type":"lockfile"},"packages":[{"package":{"name":"minimatch","version":"11.0.9","ecosystem":"npm"},"vulnerabilities":[{"id":"GHSA-test","affected":[{"ranges":[{"type":"SEMVER","events":[%s]}]}]}],"groups":[{"ids":["GHSA-test"],"aliases":["GHSA-test"],%s"x":0}]}]}]}\n' "$DV/root" "$ev" "$sev" > "$DV/osv.json"
+}
+dscan() { # <deps_fail_severity or "">; prints the exit code, the output goes to $TMP/deps.out
+  if [ -n "$1" ]; then printf 'doc_language: de\ndeps_fail_severity: %s\n' "$1"; else printf 'doc_language: de\n'; fi > "$DV/root/harness/config.yml"
+  "$DS" --root "$DV/root" --input "$DV/osv.json" > "$TMP/deps.out" 2>&1
+  echo $?
+}
+dosv 3.7 11.0.10
+check "deps: a low finding passes with the default level" "0" "$(dscan "")"
+check "deps: a low finding is printed as a note" "yes" "$(grep -q 'Hinweis	GHSA-test	low 3.7	minimatch@11.0.9	behoben in 11.0.10	pnpm-lock.yaml' "$TMP/deps.out" && echo yes || echo no)"
+check "deps: a low finding fails with level low" "1" "$(dscan low)"
+check "deps: the blocking line names the procedure for a young fix" "yes" "$(grep -q 'Security fix younger than the release age' "$TMP/deps.out" && echo yes || echo no)"
+dosv 5.3 ""
+check "deps: a medium finding fails with the default level" "1" "$(dscan "")"
+check "deps: a finding without a fix says so" "yes" "$(grep -q 'keine korrigierte Version' "$TMP/deps.out" && echo yes || echo no)"
+check "deps: a medium finding passes with level high" "0" "$(dscan high)"
+dosv 9.8 1.0.1
+check "deps: a critical finding fails with level critical" "1" "$(dscan critical)"
+dosv 8.9 1.0.1
+check "deps: a high finding passes with level critical" "0" "$(dscan critical)"
+dosv "" 1.0.1
+check "deps: a finding without a score fails at every level" "1" "$(dscan critical)"
+check "deps: a finding without a score is marked unknown" "yes" "$(grep -q 'blockierend	GHSA-test	unbekannt	' "$TMP/deps.out" && echo yes || echo no)"
+printf '{"results":[]}\n' > "$DV/osv.json"
+check "deps: no finding passes without output" "0:" "$(dscan ""):$(cat "$TMP/deps.out")"
+dosv 3.7 11.0.10
+check "deps: an unknown level is a config error" "2" "$(dscan severe)"
+check "deps: an option is not a value" "2" "$("$DS" --input --root "$DV/root" >/dev/null 2>&1; echo $?)"
+dosv 0.0 1.0.1
+check "deps: a score of 0 counts as no score" "1" "$(dscan critical)"
+printf '{"results":[{"source":{"path":"x/pnpm-lock.yaml"},"packages":[{"package":{"name":"bar","version":"11.0.0"},"vulnerabilities":[{"id":"GHSA-multi","affected":[{"package":{"name":"foo"},"ranges":[{"events":[{"fixed":"3.0.0"}]}]},{"package":{"name":"bar"},"ranges":[{"events":[{"fixed":"11.0.10"},{"fixed":"9.0.2"}]}]}]}],"groups":[{"ids":["GHSA-multi"],"max_severity":"5.0"}]}]}]}\n' > "$DV/osv.json"
+dscan "" >/dev/null
+check "deps: fixed versions only of the package, in version order" "yes" "$(grep -q 'bar@11.0.0	behoben in 9.0.2, 11.0.10	' "$TMP/deps.out" && echo yes || echo no)"
+printf '' > "$DV/osv.json"
+check "deps: empty scanner output fails" "1" "$(dscan "")"
+printf '{"x":1}\n' > "$DV/osv.json"
+check "deps: output without results fails" "1" "$(dscan "")"
+mkdir -p "$DV/bin"
+cat > "$DV/bin/osv-scanner" <<'STUB'
+#!/bin/sh
+if [ "$1" = "--version" ]; then echo "osv-scanner version: $STUB_VERSION"; exit 0; fi
+echo "No package sources found, --help for usage information." >&2
+exit 128
+STUB
+chmod +x "$DV/bin/osv-scanner"
+check "deps: osv-scanner older than 2.7.0 fails" "1" "$(STUB_VERSION=2.0.2 PATH="$DV/bin:$PATH" "$DS" --root "$DV/root" >/dev/null 2>&1; echo $?)"
+check "deps: no lock file passes with a current osv-scanner" "0" "$(STUB_VERSION=2.7.1 PATH="$DV/bin:$PATH" "$DS" --root "$DV/root" >/dev/null 2>&1; echo $?)"
+check "deps: the setup template pins a current osv-scanner" "OSV_VERSION: v2.7.1" "$(grep -o 'OSV_VERSION: v[0-9.]*' "$ROOT/harness/templates/setup-action.yml")"
+check "deps: make deps runs the scan" "yes" "$(grep -q 'harness/scripts/deps-scan.sh' "$ROOT/harness/gates.mk" && echo yes || echo no)"
+check "deps: the template fails from medium" "deps_fail_severity: medium" "$(grep '^deps_fail_severity:' "$ROOT/harness/config.yml")"
 
 echo "passed: $pass, failed: $fail"
 [ "$fail" -eq 0 ]

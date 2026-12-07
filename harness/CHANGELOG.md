@@ -2,6 +2,33 @@
 
 Versions follow semver. Breaking means: a project needs a manual step after `update.sh`.
 
+## 0.12.0 (2026-12-07)
+
+`make deps` fails by severity, and a security fix younger than the release age goes in at once
+(decision 0025).
+
+Not breaking. Without the new key `deps_fail_severity` in `harness/config.yml` the default
+`medium` applies: a low finding is a note, no longer a failure.
+
+Changes:
+
+- `harness/scripts/deps-scan.sh`: runs `osv-scanner` with JSON output and fails from the CVSS
+  level `deps_fail_severity` (`low`, `medium`, `high`, `critical`). A finding without a score
+  fails. Each line names the fixed versions. `make deps` calls it; it needs `jq`.
+- `harness/quality-gates.md`: section "Security fix younger than the release age": the exact fixed
+  version goes into `minimumReleaseAgeExclude`, the PR body names the advisory in `Gate-Änderung:`.
+- `implement` follows the procedure instead of stopping; the code reviewer checks each exclude
+  entry against the advisory.
+- `gate-scope.sh`: a change to `deps-scan.sh` runs `deps`.
+- `harness/templates/setup-action.yml` and the setup action of this repository: osv-scanner
+  v2.7.1 instead of v2.0.2. v2.0.2 reads only part of a pnpm lock file of version 9 (seen in
+  studio-cockpit: 17 of 435 packages), so `deps` in CI passed with findings in the tree.
+
+Manual steps after `update.sh`:
+
+- `.github/actions/setup/action.yml` (project-owned): set `OSV_VERSION: v2.7.1`.
+- Optional: add `deps_fail_severity: medium` to `harness/config.yml`, or another level.
+
 ## 0.11.0 (2026-11-27)
 
 Gates run by the scope of the change (decision 0024). A pull request of documents runs `lint` and

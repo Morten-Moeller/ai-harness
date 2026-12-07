@@ -42,6 +42,11 @@ stack_lts_grace_days: 30
 # SECURITY_WATCH_SLACK_WEBHOOK is set.
 security_watch: false
 
+# Gate deps (decision 0025): a known vulnerability from this CVSS level on fails `make deps`; a
+# lower one is printed as a note. "low", "medium" (the default when the key is missing), "high" or
+# "critical". A finding without a score always fails.
+deps_fail_severity: medium
+
 # The size escalator: more changed lines than this raises low to medium.
 low_risk_max_lines: 200
 
