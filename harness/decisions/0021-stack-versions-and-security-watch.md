@@ -1,6 +1,6 @@
 # 0021: Newest LTS lines for the stack, checked in the gate deps, and a daily security watch
 
-Status: accepted, 2026-11-23. Adds to 0002.
+Status: accepted, 2026-11-23. Adds to 0002. Changed by 0025.
 
 ## Context
 
